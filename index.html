@@ -6,7 +6,17 @@
 <title>الطفل المبتسم — كتالوج الجملة</title>
 <meta name="theme-color" content="#ffffff">
 <meta name="description" content="كتالوج ألعاب الأطفال بالجملة — تصفح الأصناف وأرسل طلبك على واتساب">
-<link rel="canonical" href="https://mbtsm.mbtsm.com/">
+<!-- الرابط الأصلي (canonical) — وسم واحد فقط يُنشأ هنا قبل أي شيء:
+     رابط الصنف (?item=كود) صفحة مستقلة لقوقل، وأي رابط آخر (أقسام، fbclid…) = الرئيسية.
+     لا تضف وسم canonical ثابتاً في HTML: وجود اثنين أو تغيير وسم موجود يربك قوقل. -->
+<script>
+(function () {
+  var c = new URLSearchParams(location.search).get('item');
+  var l = document.createElement('link'); l.rel = 'canonical'; l.id = 'canon';
+  l.href = 'https://mbtsm.mbtsm.com/' + (c ? '?item=' + encodeURIComponent(c) : '');
+  document.head.appendChild(l);
+})();
+</script>
 
 <!-- ═══ بطاقة المشاركة (واتساب · تويتر · فيسبوك · تيليجرام) ═══
      تُقرأ بالزواحف التي لا تُشغّل الجافاسكربت، فالقيم هنا ثابتة عمداً
@@ -1955,7 +1965,40 @@ function toast(msg) {
 function deepLink() {
   const p = new URLSearchParams(location.search);
   if (p.get('cat')) setCat(p.get('cat'));
-  if (p.get('item')) openItem(p.get('item'));
+  if (p.get('item')) {
+    const it = ITEMS.find(x => x.code === p.get('item'));
+    if (it) { openItem(it.code); seoItem(it); }
+    else document.getElementById('canon').href = 'https://mbtsm.mbtsm.com/';   // صنف مخفي/نافد = الرئيسية
+  }
+}
+
+/* صفحة الصنف لقوقل: عنوان ووصف باسم الصنف + بيانات منتج منظمة (Product).
+   تُطبَّق فقط عند الدخول برابط ?item= — فالعنوان يطابق الرابط دائماً. */
+function seoItem(i) {
+  const site = 'https://mbtsm.mbtsm.com/', url = site + '?item=' + encodeURIComponent(i.code);
+  const store = CONF['اسم_المتجر'] || 'الطفل المبتسم';
+  const pr = Math.round(priceOf(i) * 100) / 100;
+  const desc = `${i.name} — سعر الجملة ${money(pr)} ${curTxt()} / ${unitOf(i)}` +
+               (i.pcs ? ` · الكرتون ${i.pcs} حبة` : '') + ` · ${catsTxt(i)} · اطلب على واتساب من ${store}`;
+  document.title = `${i.name} — ${store}`;
+  const md = document.querySelector('meta[name="description"]'); if (md) md.content = desc;
+  const ld = {
+    '@context': 'https://schema.org', '@type': 'Product',
+    name: i.name, sku: i.code, url, description: desc,
+    brand: { '@type': 'Brand', name: store },
+    category: i.cats.join(' / ') || undefined,
+    image: i.img ? [imgUrl(i.img, 800)] : undefined,
+    offers: {
+      '@type': 'Offer', url, price: pr.toFixed(2),
+      priceCurrency: isSAR() ? 'SAR' : (/^[A-Z]{3}$/.test(curRaw()) ? curRaw() : 'SAR'),
+      availability: 'https://schema.org/' + (i.inStock ? 'InStock' : 'OutOfStock'),
+      itemCondition: 'https://schema.org/NewCondition',
+      seller: { '@type': 'Organization', name: store }
+    }
+  };
+  let s = document.getElementById('ldItem');
+  if (!s) { s = document.createElement('script'); s.type = 'application/ld+json'; s.id = 'ldItem'; document.head.appendChild(s); }
+  s.textContent = JSON.stringify(ld);
 }
 
 /* ---------- الأحداث ---------- */
