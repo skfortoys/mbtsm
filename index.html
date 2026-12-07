@@ -1795,10 +1795,6 @@ function pdfTextLayer(pdf, font, runs, pages, o) {
   } catch (e) { console.warn('طبقة النص في الـ PDF تعذّرت — الملف صورة فقط', e); }
 }
 
-/* أكواد الطلبية وكمياتها نصاً — تُرسل مع ملف الـ PDF في الواتساب (تُقرأ حتى بدون فتح الملف) */
-function orderCodesTxt() {
-  return cartTotals().L.map((l, n) => `${n + 1}) ${l.it.code} × ${dispQty(l.it, l.qty)} ${unitOf(l.it)}`).join('\n');
-}
 const isTouch = () => matchMedia('(pointer:coarse)').matches;
 
 function orderPdfEl() {
@@ -1887,7 +1883,7 @@ async function sendPdf(e) {
     a.href = URL.createObjectURL(file); a.download = fname;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    const msg = `السلام عليكم، مرفق ملف الطلبية رقم ${orderNo()} 📄\n\n${orderCodesTxt()}`;
+    const msg = `السلام عليكم، مرفق ملف الطلبية رقم ${orderNo()} 📄`;
     if (waWin) waWin.location = `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
     toast('نزل ملف الطلبية — أرفقه في محادثة الواتساب اللي انفتحت');
     btn.textContent = label;
@@ -1904,7 +1900,7 @@ async function sendPdf(e) {
 async function sharePdf(file, btn, label) {
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: file.name, text: `طلبية رقم ${orderNo()}\n\n${orderCodesTxt()}` });
+      await navigator.share({ files: [file], title: file.name, text: `طلبية رقم ${orderNo()}` });
       return;
     } catch (err) {
       if (err.name === 'AbortError') return;                 // العميل أغلق قائمة المشاركة
