@@ -685,9 +685,13 @@ function arNum(v) {
 const PH = 'data:image/svg+xml;utf8,' + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#F1F5FA"/><text x="150" y="163" font-size="64" text-anchor="middle" fill="#BCC9DA">🧸</text></svg>`);
 
-const imgUrl = (id, w = 400) => id ? `https://lh3.googleusercontent.com/d/${id}=w${w}` : PH;
+/* معرّف صورة درايف: حروف وأرقام و _ - بس، وأي قيمة ثانية تنتجاهل (حماية من الحقن) */
+const safeId = id => { id = String(id || '').trim(); return /^[A-Za-z0-9_-]+$/.test(id) ? id : ''; };
+/* رابط خارجي من الاعدادات: https بس وبدون رموز تكسر الوسم، وإلا يرجع فاضي */
+const safeHttps = u => { u = String(u || '').trim(); return /^https:\/\/[^\s"'<>`\\]+$/i.test(u) ? u : ''; };
+const imgUrl = (id, w = 400) => (id = safeId(id)) ? `https://lh3.googleusercontent.com/d/${id}=w${w}` : PH;
 const onImgErr = (el, id) => {
-  if (el.dataset.f === '1') { el.src = PH; return; }
+  if (el.dataset.f === '1' || !(id = safeId(id))) { el.src = PH; return; }
   el.dataset.f = '1';
   el.src = `https://drive.google.com/thumbnail?id=${id}&sz=w400`;
 };
@@ -699,7 +703,7 @@ const hasVid = it => VIDS.has(String(it.code).toLowerCase());
 /* مكان ملفات الفيديو: افتراضياً مجلد videos مع الموقع، ويتغيّر من الاعدادات
    (رابط_الفيديوهات) عند النقل لخدمة أخرى مثل Cloudflare R2 — بلا تعديل في الكود */
 const vidUrl = it => {
-  const base = String(CONF['رابط_الفيديوهات'] || 'videos/').trim().replace(/\/?$/, '/');
+  const base = (safeHttps(CONF['رابط_الفيديوهات']) || 'videos/').replace(/\/?$/, '/');
   return base + encodeURIComponent(it.code) + '.mp4';
 };
 let cart = load('smiling_cart', {});
@@ -894,7 +898,7 @@ async function boot() {
         inStock: b.inStock,
         cats: splitCats(r['القسم']),
         age: (r['الفئة العمرية'] || '').trim(),
-        img: (r['معرف الصورة'] || '').trim(),
+        img: safeId(r['معرف الصورة']),
         offer: yes(r['عرض']) || was > 0,
         isNew: yes(r['جديد']),
         tags: r['وسوم'] || '',
@@ -913,7 +917,7 @@ async function boot() {
 
     AGES = [...new Set(ITEMS.map(i => i.age).filter(Boolean))].sort((a,b) => a.localeCompare(b,'ar'));
     CATS = cats.filter(c => c['اسم القسم'] && String(c['إظهار']).trim() !== 'لا')
-      .map(c => ({ name: c['اسم القسم'], ord: parseFloat(c['الترتيب']) || 999, icon: c['أيقونة'] || '' }))
+      .map(c => ({ name: c['اسم القسم'], ord: parseFloat(c['الترتيب']) || 999, icon: esc(c['أيقونة'] || '') }))
       .sort((a, b) => a.ord - b.ord);
     if (!CATS.length) {
       CATS = [...new Set([].concat(...ITEMS.map(i => i.cats)))]
@@ -968,7 +972,7 @@ function infoRows() {
     if (k === 'رقم_الاتصال')       val = `<a href="tel:${esc(v.replace(/[^0-9+]/g,''))}" dir="ltr">${esc(v)}</a>`;
     out.push({ label, val });
   });
-  const map = (CONF['رابط_الخريطة'] || '').trim();
+  const map = safeHttps(CONF['رابط_الخريطة']);
   if (map) out.push({ label: 'الموقع على الخريطة',
     val: `<a href="${esc(map)}" target="_blank" rel="noopener">افتح الخريطة ↗</a>` });
   const w = (CONF['رقم_واتساب'] || WHATSAPP_FALLBACK || '').replace(/\D/g, '');
@@ -1005,7 +1009,7 @@ function renderFooter() {
   const mail = g('البريد_الإلكتروني', '');
   if (mail) C.push(li('✉️', 'البريد الإلكتروني',
     `<a href="mailto:${esc(mail)}" dir="ltr">${esc(mail)}</a>`));
-  const addr = g('عنوان_المتجر', ''), map = g('رابط_الخريطة', '');
+  const addr = g('عنوان_المتجر', ''), map = safeHttps(g('رابط_الخريطة', ''));
   if (addr || map) C.push(li('📍', 'العنوان',
     `<span>${esc(addr)}</span>` + (map ?
       ` <a href="${esc(map)}" target="_blank" rel="noopener">— الخريطة ↗</a>` : '')));
