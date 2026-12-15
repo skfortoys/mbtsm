@@ -258,6 +258,8 @@ header{position:sticky; top:0; z-index:60; background:var(--surface); box-shadow
 .add{flex:1; padding:9px; border-radius:11px; background:var(--navy); color:#fff; font-weight:800; font-size:13.5px; transition:.15s}
 .add:hover{background:var(--navy-d)}
 .add.in{background:var(--green)}
+.add:disabled,.add:disabled:hover{background:#9aa3b5; cursor:not-allowed}
+.qb:disabled,.qb:disabled:hover{opacity:.42; background:var(--sky-soft); color:var(--navy); cursor:not-allowed}
 .qty-in{width:62px; padding:9px 6px; border-radius:11px; border:1px solid var(--line); text-align:center; font-weight:700; outline:none}
 .qty-in:focus{border-color:var(--sky)}
 
@@ -346,6 +348,21 @@ header{position:sticky; top:0; z-index:60; background:var(--surface); box-shadow
 .ci .t b{font-size:14.5px; color:var(--navy); white-space:nowrap}
 .ci .rm{color:var(--muted); font-size:16px}
 .ci .rm:hover{color:var(--red)}
+/* الصنف اللي نفد في السلة: شريط على ركن الصورة بألوان الهوية، والبيانات باهتة ومقفولة، والحذف بس */
+.ci-img{position:relative; width:62px; height:62px; flex-shrink:0; border-radius:10px; overflow:hidden}
+.ci-img img{display:block}
+.ci .ribbon{
+  position:absolute; top:14px; inset-inline-end:-18px; width:92px; transform:rotate(-45deg);
+  background:var(--navy); color:var(--yellow); border-block:1.5px solid var(--yellow);
+  font-size:8.5px; font-weight:800; line-height:1; text-align:center; padding:3px 0;
+  box-shadow:0 2px 5px rgba(19,36,65,.35); pointer-events:none; white-space:nowrap;
+}
+.ci.out{background:#F4F6F9}
+.ci.out .ci-img img{filter:grayscale(1); opacity:.55}
+.ci.out .m{opacity:.42; filter:grayscale(1); pointer-events:none; user-select:none}
+.ci.out .rm{color:var(--red); font-weight:800}
+.out-note{margin-bottom:10px; padding:8px 11px; border-radius:11px; background:var(--yellow-soft);
+  color:var(--navy-d); font-size:12.5px; font-weight:700; border:1px solid #F4DF85}
 
 .field{margin-bottom:11px}
 .field label{display:block; font-size:12.5px; font-weight:500; color:var(--muted); margin-bottom:4px}
@@ -829,20 +846,33 @@ async function fetchSheet(name) {
 
 /* الأصناف والأسعار — ملف بجوار الموقع، طلب واحد سريع */
 async function fetchItems() {
-  const r = await fetch(ITEMS_URL + '?_=' + Date.now());
+  const now = Date.now();
+  /* stock.json = التوفّر كل 15 دقيقة. اختياري: فشله يعني نعرض items.json زي ما هو */
+  const [r, st] = await Promise.all([
+    fetch(ITEMS_URL + '?_=' + now),
+    fetch('stock.json?_=' + now).then(x => x.ok ? x.json() : null).catch(() => null)
+  ]);
   if (!r.ok) throw new Error('items.json ' + r.status);
   const d = await r.json();
   const a = Array.isArray(d) ? d : (d.items || []);
   GEN = (d && d.generated) || '';
-  return a.map(x => ({
-    code: String(x.c || '').trim(),
-    name: String(x.n || '').trim(),
-    unit: String(x.u || 'حبة').trim(),
-    price: parseFloat(x.p) || 0,
-    pcs: parseInt(x.k) || 0,
-    inStock: String(x.s) !== '0',
-    max: parseInt(x.m) || 0        // أقصى كمية للطلب (بالحبات) — 0 = بلا حد
-  })).filter(x => x.code && x.name);
+  /* نطبّقه بس لو انبنى على نفس نسخة items.json، عشان ملف قديم ما يعلّم أصناف غلط */
+  const stOK = !!st && typeof st === 'object' && GEN && st.b === GEN;
+  const OUT = new Set(stOK && Array.isArray(st.o) ? st.o.map(c => String(c).trim()) : []);
+  const MX = (stOK && st.m && typeof st.m === 'object') ? st.m : {};
+  return a.map(x => {
+    const code = String(x.c || '').trim();
+    const m = Object.prototype.hasOwnProperty.call(MX, code) ? MX[code] : x.m;
+    return {
+      code,
+      name: String(x.n || '').trim(),
+      unit: String(x.u || 'حبة').trim(),
+      price: parseFloat(x.p) || 0,
+      pcs: parseInt(x.k) || 0,
+      inStock: String(x.s) !== '0' && !OUT.has(code),
+      max: parseInt(m) || 0        // أقصى كمية للطلب (بالحبات) — 0 = بلا حد
+    };
+  }).filter(x => x.code && x.name);
 }
 let GEN = '';
 
@@ -893,7 +923,7 @@ async function boot() {
       const was = (sale > 0 && sale < b.price) ? b.price : 0;   // السعر قبل التخفيض
       return {
         code: b.code, name: b.name, unit: b.unit, pcs: b.pcs, max: b.max,
-        price, was,
+        price, was, sale,                                   // sale: يحتاجه التحديث التلقائي لو تغيّر السعر
         ctn: b.pcs ? price * b.pcs : 0,
         inStock: b.inStock,
         cats: splitCats(r['القسم']),
@@ -928,6 +958,7 @@ async function boot() {
     [...new Set([].concat(...ITEMS.map(i => i.cats)))]
       .forEach(n => { if (!known.has(n)) CATS.push({ name: n, ord: 999, icon: '' }); });
 
+    READY = true; BASE_N = base.length; liveAt = Date.now(); syncCartMeta();
     applyConf(); renderCats(); renderNav(); fillCatSelect(); fillAgeSelect(); render(); deepLink();
   } catch (e) {
     document.getElementById('grid').innerHTML = '';
@@ -1396,14 +1427,14 @@ function cardHTML(i) {
       <div class="qbtns${ctnOnly(i) ? ' ctn2' : ''}">
         ${quickBtns(i).map((b, k) => {
           const last = k === 3, off = last && !ctnOnly(i) && !i.pcs;
-          return `<button class="qb ${(ctnOnly(i) || last) ? 'ctn' : ''} ${off ? 'off' : ''} js-q" data-q="${b[0]}">${b[1]}</button>`;
+          return `<button class="qb ${(ctnOnly(i) || last) ? 'ctn' : ''} ${off ? 'off' : ''} js-q" data-q="${b[0]}"${i.inStock ? '' : ' disabled'}>${b[1]}</button>`;
         }).join('')}
       </div>
       <div class="addrow">
         <input class="qty-in js-qty" type="number" min="${dispMin(i)}"${hasMax(i) ? ` max="${dispMax(i)}"` : ''} step="1"
                value="${inCart ? dispQty(i, inCart.qty) : dispMin(i)}"
-               title="${ctnOnly(i) ? 'الكمية بعدد الكراتين' : 'الكمية بعدد الحبات'}">
-        <button class="add ${inCart ? 'in' : ''} js-add">${inCart ? '✓ في السلة' : 'إضافة'}</button>
+               title="${ctnOnly(i) ? 'الكمية بعدد الكراتين' : 'الكمية بعدد الحبات'}"${i.inStock ? '' : ' disabled'}>
+        <button class="add ${inCart && i.inStock ? 'in' : ''} js-add"${i.inStock ? '' : ' disabled'}>${addLabel(i, inCart)}</button>
       </div>
     </div>
   </article>`;
@@ -1433,8 +1464,13 @@ function toggleFav(code) {
 }
 
 /* ---------- السلة ---------- */
+/* الصنف النافد ما ينضاف للسلة من أي مكان (البطاقة، النافذة، المفضلة، الطلب السريع) */
+const OUT_MSG = 'نفذت كمية هذا الصنف، ما يمديك تضيفه للسلة';
+function addLabel(it, inC) { return !it.inStock ? 'نفذت الكمية' : (inC ? '✓ في السلة' : 'إضافة'); }
 function addToCart(code, qty) {
-  const it = ITEMS.find(x => x.code === code); if (!it) return false;
+  const it = ITEMS.find(x => x.code === code);
+  if (!it) { toast('هذا الصنف نفذت كميته وما عاد متوفر'); return false; }
+  if (!it.inStock) { toast(OUT_MSG); return false; }
   const m = minOf(it), raw = parseInt(qty) || 0;
   qty = snapQty(it, raw);
   if (raw < m) {
@@ -1474,23 +1510,51 @@ function refreshCardStates() {
   document.querySelectorAll('.card').forEach(c => {
     const inC = cart[c.dataset.code];
     const b = c.querySelector('.js-add'); if (!b) return;
-    b.classList.toggle('in', !!inC);
-    b.textContent = inC ? '✓ في السلة' : 'إضافة';
+    const it = ITEMS.find(x => x.code === c.dataset.code), out = it && !it.inStock;
+    b.classList.toggle('in', !!inC && !out);
+    b.textContent = it ? addLabel(it, inC) : (inC ? '✓ في السلة' : 'إضافة');
+    b.disabled = !!out;
+    c.querySelectorAll('.js-q').forEach(x => x.disabled = !!out);
     const q = c.querySelector('.js-qty');
+    if (q) q.disabled = !!out;
     if (q && inC) {
-      const it = ITEMS.find(x => x.code === c.dataset.code);
       q.value = it ? dispQty(it, inC.qty) : inC.qty;   // بوحدة العرض (كرتون/حبة)
     }
   });
 }
+/* معلومات أصناف السلة (الاسم والسعر والصورة) محفوظة في متصفح العميل:
+   لو انشال الصنف من الموقع (نفد في تحديث الساعة) يبقى في سلته بشريط
+   «نفذت الكمية» بدل ما يختفي بصمت. قبل ما تتحمّل الأصناف ما نحكم على شي. */
+let READY = false, BASE_N = 0;
+let cartMeta = load('smiling_cart_meta', {});
+if (!cartMeta || typeof cartMeta !== 'object') cartMeta = {};
+function syncCartMeta() {
+  if (!READY) return;
+  const m = {};
+  Object.keys(cart).forEach(code => {
+    const it = ITEMS.find(x => x.code === code);
+    const v = it ? { n: it.name, u: it.unit, p: it.price, k: it.pcs, i: it.img } : cartMeta[code];
+    if (v) m[code] = v;
+  });
+  if (JSON.stringify(m) !== JSON.stringify(cartMeta)) { cartMeta = m; save('smiling_cart_meta', m); }
+}
+function goneItem(code) {
+  const s = (cartMeta[code] && typeof cartMeta[code] === 'object') ? cartMeta[code] : {};
+  const price = parseFloat(s.p) || 0, pcs = parseInt(s.k) || 0;
+  return { code, name: String(s.n || 'صنف ما عاد متوفر'), unit: String(s.u || 'حبة'),
+           price, was: 0, sale: 0, pcs, ctn: pcs ? price * pcs : 0, max: 0,
+           inStock: false, gone: true, img: safeId(s.i), cats: [], age: '', tags: '', note: '' };
+}
 function cartLines() {
   return Object.keys(cart).map(code => {
-    const it = ITEMS.find(x => x.code === code); if (!it) return null;
+    const it = ITEMS.find(x => x.code === code) || (READY ? goneItem(code) : null); if (!it) return null;
     return { it, qty: cart[code].qty, total: it.price * cart[code].qty };
   }).filter(Boolean);
 }
+/* الصنف اللي نفد بعد ما انضاف: يبقى ظاهر في السلة بشريط «نفذت الكمية» للحذف بس،
+   وما يدخل في المجموع ولا الحد الأدنى ولا رسالة الواتساب ولا الـ PDF */
 function cartTotals() {
-  const L = cartLines();
+  const L = cartLines().filter(l => l.it.inStock);
   const sub = L.reduce((s, l) => s + l.total, 0);
   const rate = vatRate();
   const vat = sub * rate / 100;
@@ -1504,31 +1568,38 @@ function updBadges() {
 }
 
 function renderCart() {
+  syncCartMeta();
   const { L, pieces, sub, rate, vat, grand } = cartTotals();
   const body = document.getElementById('cartBody'), foot = document.getElementById('cartFoot');
-  if (!L.length) {
+  const ALL = cartLines(), nOut = ALL.length - L.length;   // ALL = كل السطور، L = المتوفر بس
+  if (!ALL.length) {
     save('smiling_orderno', '');           // سلة فارغة = الطلب القادم برقم جديد
     body.innerHTML = `<div class="state"><div class="em">🛒</div><b>السلة فارغة</b>ابدأ بإضافة الأصناف</div>`;
     foot.innerHTML = ''; return;
   }
-  body.innerHTML = L.map(l => `
-    <div class="ci" data-c="${esc(l.it.code)}">
-      <img src="${imgUrl(l.it.img, 120)}" onerror="onImgErr(this,'${l.it.img}')" alt="">
-      <div class="m">
+  body.innerHTML = (nOut ? `<div class="out-note">${nOut === 1 ? 'صنف في سلتك نفذت كميته، وما ينحسب في الطلب. احذفه بزر ✕' : `${nOut === 2 ? 'صنفين' : nOut + ' أصناف'} في سلتك نفذت كميتها، وما تنحسب في الطلب. احذفها بزر ✕`}</div>` : '')
+    + ALL.map(l => {
+    const out = !l.it.inStock;
+    return `
+    <div class="ci${out ? ' out' : ''}" data-c="${esc(l.it.code)}">
+      <div class="ci-img">
+        <img src="${imgUrl(l.it.img, 120)}" onerror="onImgErr(this,'${l.it.img}')" alt="">
+        ${out ? '<span class="ribbon">نفذت الكمية</span>' : ''}
+      </div>
+      <div class="m"${out ? ' aria-disabled="true"' : ''}>
         <div class="n">${esc(l.it.name)}</div>
         <div class="c">${esc(l.it.code)} · ${money(priceOf(l.it))}&nbsp;${cur()} / ${esc(unitOf(l.it))}</div>
-        ${!l.it.inStock ? '<div class="c" style="color:var(--red);font-weight:700">⚠ غير متوفر حالياً — سيتم التأكيد معك</div>' : ''}
         <div class="row">
           <div class="stepper">
-            <button class="js-inc">+</button>
-            <input class="js-n" type="number" min="${dispMin(l.it)}"${hasMax(l.it) ? ` max="${dispMax(l.it)}"` : ''} step="1" value="${dispQty(l.it, l.qty)}">
-            <button class="js-dec">−</button>
+            <button class="js-inc"${out ? ' disabled tabindex="-1"' : ''}>+</button>
+            <input class="js-n" type="number" min="${dispMin(l.it)}"${hasMax(l.it) ? ` max="${dispMax(l.it)}"` : ''} step="1" value="${dispQty(l.it, l.qty)}"${out ? ' disabled tabindex="-1"' : ''}>
+            <button class="js-dec"${out ? ' disabled tabindex="-1"' : ''}>−</button>
           </div>
           <b>${money(l.total)}</b>
         </div>
       </div>
-      <button class="rm js-rm" title="حذف الصنف">✕</button>
-    </div>`).join('');
+      <button class="rm js-rm" title="حذف الصنف" aria-label="حذف الصنف">✕</button>
+    </div>`; }).join('');
 
   body.insertAdjacentHTML('beforeend', `
     <div style="margin-top:12px;background:var(--surface);border-radius:13px;padding:11px;box-shadow:var(--shadow)">
@@ -1556,11 +1627,12 @@ function renderCart() {
 
   body.querySelectorAll('.ci').forEach(el => {
     const c = el.dataset.c, q = cart[c].qty;
+    el.querySelector('.js-rm').onclick = () => setQty(c, 0);
+    if (el.classList.contains('out')) return;      // النافد: حذف بس
     const st = stepOf(ITEMS.find(x => x.code === c));
     el.querySelector('.js-inc').onclick = () => setQty(c, q + st);
     el.querySelector('.js-dec').onclick = () => setQty(c, q - st);
     el.querySelector('.js-n').onchange = e => setQty(c, realQty(ITEMS.find(x => x.code === c), e.target.value));
-    el.querySelector('.js-rm').onclick = () => setQty(c, 0);
   });
 
   /* بيانات العميل: كانت تُمسح مع كل ضغطة +/− لأن السلة تُعاد بناؤها.
@@ -1579,7 +1651,7 @@ function renderCart() {
   if (note.value) grow();
 
   const min = parseFloat(CONF['الحد_الادنى_للطلب']) || 0;
-  const under = min > 0 && sub < min;
+  const under = (min > 0 && sub < min) || !L.length;   // كل اللي في السلة نافد = ما فيه طلب يرسل
 
   /* الشريط الثابت: الإجمالي النهائي + الواتساب، والتفاصيل تنفتح بضغطة */
   foot.innerHTML = `
@@ -1965,7 +2037,7 @@ function openItem(code) {
         </div>
         <div class="addrow">
           <input class="qty-in" id="mQty" type="number" min="${dispMin(i)}"${hasMax(i) ? ` max="${dispMax(i)}"` : ''} step="1" value="${cart[i.code] ? dispQty(i, cart[i.code].qty) : dispMin(i)}">
-          <button class="add" onclick="if(addToCart('${esc(i.code)}', realQty(ITEMS.find(x=>x.code==='${esc(i.code)}'), document.getElementById('mQty').value))!==false) closeModal();">أضف للسلة</button>
+          <button class="add"${i.inStock ? '' : ' disabled'} onclick="if(addToCart('${esc(i.code)}', realQty(ITEMS.find(x=>x.code==='${esc(i.code)}'), document.getElementById('mQty').value))!==false) closeModal();">${i.inStock ? 'أضف للسلة' : 'نفذت الكمية'}</button>
         </div>
         <button class="ghost" onclick="shareItem('${esc(i.code)}')">🔗 نسخ رابط الصنف</button>
       </div>
@@ -2014,7 +2086,7 @@ function renderFav() {
   document.getElementById('favBody').innerHTML = a.length
     ? a.map(i => `<div class="ci"><img src="${imgUrl(i.img,120)}" onerror="onImgErr(this,'${i.img}')" alt="">
         <div class="m"><div class="n">${esc(i.name)}</div><div class="c">${esc(i.code)} · ${money(priceOf(i))}&nbsp;${cur()} / ${esc(unitOf(i))}</div>
-        <button class="qb" style="margin-top:6px;padding:5px 12px" onclick="addToCart('${esc(i.code)}',minOf(i))">أضف للسلة</button></div>
+        <button class="qb" style="margin-top:6px;padding:5px 12px"${i.inStock ? '' : ' disabled'} onclick="addToCart('${esc(i.code)}',minOf(i))">${i.inStock ? 'أضف للسلة' : 'نفذت الكمية'}</button></div>
         <div class="t"><button class="rm" onclick="toggleFav('${esc(i.code)}');renderFav()">✕</button></div></div>`).join('')
     : `<div class="state"><div class="em">♡</div><b>لا توجد مفضلة</b>اضغط ♡ على أي صنف</div>`;
 }
@@ -2023,16 +2095,17 @@ function renderFav() {
 function quickOrder() {
   const raw = prompt('الصق أكواد الأصناف (كل كود بسطر، أو: كود=الكمية)\nمثال:\n800-02122=12\n500-00302=3');
   if (!raw) return;
-  let ok = 0, bad = [];
+  let ok = 0, bad = [], outs = [];
   raw.split(/[\n,،]+/).forEach(line => {
     const p = line.split(/[=\s:]+/).filter(Boolean);
     if (!p.length) return;
     const it = ITEMS.find(x => x.code.toLowerCase() === p[0].trim().toLowerCase());
-    if (it) { cart[it.code] = { qty: snapQty(it, parseInt(p[1]) || minOf(it)) }; ok++; }
+    if (it && !it.inStock) outs.push(it.code);
+    else if (it) { cart[it.code] = { qty: snapQty(it, parseInt(p[1]) || minOf(it)) }; ok++; }
     else bad.push(p[0]);
   });
   save('smiling_cart', cart); updBadges(); refreshCardStates(); renderCart(); openDrawer('cart');
-  toast(`أُضيف ${ok} صنف${bad.length ? ' — لم يُعثر على: ' + bad.join(', ') : ''}`);
+  toast(`أُضيف ${ok} صنف${outs.length ? ' — نفذت كمية: ' + outs.join(', ') : ''}${bad.length ? ' — لم يُعثر على: ' + bad.join(', ') : ''}`);
 }
 
 /* ---------- الأدراج والتنبيهات ---------- */
@@ -2130,6 +2203,83 @@ dragScroll(document.getElementById('cats'), true);
 const toTop = document.getElementById('toTop');
 toTop.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 addEventListener('scroll', () => toTop.classList.toggle('on', scrollY > 500), { passive: true });
+
+/* ---------- تحديث التوفّر والعميل فاتح الصفحة ----------
+   كل 5 دقايق (والصفحة ظاهرة)، ولما يرجع العميل للتبويب بعد دقيقة أو أكثر:
+   يقرأ items.json وstock.json من جديد، ويحدّث «غير متوفر» والأسعار والحد الأقصى
+   في مكانها بدون إعادة بناء الصفحة. الصنف اللي انشال من items.json يطلع من
+   القائمة، ولو كان في السلة يبقى فيها بشريط «نفذت الكمية».
+   الأصناف الجديدة ما تنضاف هنا، تظهر لما يفتح الصفحة من جديد. */
+const LIVE_EVERY = 5 * 60 * 1000;
+let liveAt = Date.now(), liveBusy = false;
+async function liveRefresh() {
+  if (!READY || liveBusy || document.hidden) return;
+  liveBusy = true;
+  try {
+    const base = await fetchItems();
+    liveAt = Date.now();
+    /* ملف ناقص بشكل غريب: لا نشيل أصناف على أساسه (البناء الساعي يمنع نقص فوق 15% أصلاً) */
+    if (!base.length || base.length < BASE_N * 0.7) return;
+    BASE_N = base.length;
+    const outBefore = new Set(cartLines().filter(l => !l.it.inStock).map(l => l.it.code));
+    const B = new Map(base.map(b => [b.code, b]));
+    const changed = new Set();
+    ITEMS = ITEMS.filter(it => {
+      const b = B.get(it.code);
+      if (!b) { changed.add(it.code); return false; }
+      const on = it.sale > 0 && it.sale < b.price;
+      const price = on ? it.sale : b.price, was = on ? b.price : 0;
+      if (it.inStock !== b.inStock || it.max !== b.max || it.price !== price || it.was !== was) {
+        Object.assign(it, { inStock: b.inStock, max: b.max, price, was, ctn: it.pcs ? price * it.pcs : 0 });
+        changed.add(it.code);
+      }
+      return true;
+    });
+    if (!changed.size) return;
+
+    /* البطاقات الظاهرة: نبدّل بس اللي تغيّر */
+    document.querySelectorAll('.card').forEach(c => {
+      const code = c.dataset.code;
+      if (!changed.has(code)) return;
+      const it = ITEMS.find(x => x.code === code);
+      if (it) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = cardHTML(it);
+        bindCards(tmp);
+        c.replaceWith(tmp.firstElementChild);
+      } else {
+        const tg = c.querySelector('.tags');      // انشال من الموقع: علامة بس، والإضافة ترفض
+        if (tg && !tg.querySelector('.tag.out')) tg.insertAdjacentHTML('beforeend', '<span class="tag out">غير متوفر</span>');
+      }
+    });
+    refreshCardStates();
+
+    if ([...changed].some(c => cart[c])) {
+      const n = cartLines().filter(l => !l.it.inStock && !outBefore.has(l.it.code)).length;
+      if (n) toast(n === 1 ? 'صنف في سلتك نفذت كميته' : `${n === 2 ? 'صنفين' : n + ' أصناف'} في سلتك نفذت كميتها`);
+      renderCartSoon();
+    }
+  } catch (e) {
+    console.warn('تحديث التوفّر ما نجح، نحاول بعدين', e);
+  } finally {
+    liveBusy = false;
+  }
+}
+/* لو العميل يكتب في خانات السلة (الاسم، الملاحظات…) لا نعيد بناءها تحت يده:
+   نأجلها لين يطلع من الخانة. المجموع ورسالة الواتساب تنحسب لحظة الإرسال فتكون صح. */
+function renderCartSoon() {
+  const a = document.activeElement, body = document.getElementById('cartBody');
+  if (a && body.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) {
+    a.addEventListener('blur', () => setTimeout(renderCart, 400), { once: true });
+    return;
+  }
+  renderCart();
+}
+setInterval(liveRefresh, LIVE_EVERY);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() - liveAt > 60 * 1000) liveRefresh();
+});
+addEventListener('pageshow', e => { if (e.persisted) liveRefresh(); });
 
 updBadges();
 boot();
