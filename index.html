@@ -213,6 +213,19 @@ header{position:sticky; top:0; z-index:60; background:var(--surface); box-shadow
 .tag{font-size:11px; font-weight:800; padding:3px 9px; border-radius:999px; background:var(--yellow); color:#4A3A00}
 .tag.new{background:var(--green); color:#fff}
 .tag.out{background:#5A6577; color:#fff}
+/* الصنف النافد في البطاقة والنافذة والمفضلة: نفس شريط السلة (كحلي/أصفر) على ركن الصورة */
+.oos-rb{
+  position:absolute; top:26px; right:-42px; width:170px; transform:rotate(45deg); z-index:2;
+  background:var(--navy); color:var(--yellow); border-block:2px solid var(--yellow);
+  font-size:13px; font-weight:800; line-height:1; text-align:center; padding:6px 0;
+  box-shadow:0 3px 8px rgba(19,36,65,.35); pointer-events:none; white-space:nowrap;
+}
+/* في النافذة على الركن الأيسر، عشان ما يغطي زر الإغلاق ✕ */
+.mimg .oos-rb{top:34px; right:auto; left:-50px; transform:rotate(-45deg); width:220px; font-size:16px; padding:8px 0}
+.thumb.out img,.mimg.out #mMedia img{filter:grayscale(.85); opacity:.6}
+.card:hover .thumb.out img{transform:none}
+.grid.list .thumb .oos-rb{top:18px; right:-40px; width:140px; font-size:11px; padding:4px 0}
+.ci .ci-img .ribbon{z-index:1}
 /* علامة «▶ فيديو» على الصنف الذي له فيديو — أسفل الصورة حتى لا تزاحم «جديد» و«عرض» */
 .vtag{position:absolute; bottom:8px; inset-inline-end:8px; font-size:11px; font-weight:800; padding:3px 9px;
   border-radius:999px; background:rgba(12,22,42,.72); color:#fff; pointer-events:none}
@@ -295,6 +308,9 @@ header{position:sticky; top:0; z-index:60; background:var(--surface); box-shadow
 .state{padding:70px 20px; text-align:center; color:var(--muted)}
 .state .em{font-size:46px; margin-bottom:10px}
 .state b{display:block; color:var(--ink); font-size:17px; margin-bottom:6px}
+/* البحث الذكي: تنبيه «تقصد؟» فوق النتائج */
+.qhint{margin:0 0 12px; padding:10px 14px; border-radius:12px; background:var(--sky-soft); color:var(--ink); font-size:13.5px; line-height:1.8}
+.qhint button{font:inherit; font-weight:800; color:var(--navy); text-decoration:underline; padding:0 2px}
 .skel{background:var(--surface); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow)}
 .skel .a{aspect-ratio:1/1; background:linear-gradient(90deg,#EEF3F9,#E1EAF4,#EEF3F9); background-size:200% 100%; animation:sh 1.3s infinite}
 .skel .b{height:13px; margin:12px; border-radius:6px; background:#EEF3F9}
@@ -604,6 +620,7 @@ footer .fbar .note{color:rgba(255,255,255,.5)}
   </div>
 
   <div class="sections hidden" id="sections"></div>
+  <div id="qHint"></div>
   <div class="grid" id="grid"></div>
   <div id="state"></div>
 </main>
@@ -1190,15 +1207,176 @@ function filtered(list) {
     const [lo, hi] = f.price.split('-').map(Number);
     a = a.filter(i => i.price >= lo && i.price < hi);
   }
+  if (!list) searchHint = null;
   if (f.q) {
     /* كل كلمة يجب أن توجد (بأي ترتيب) — «ريموت سيارة» = «سيارة ريموت» */
-    const words = normAr(f.q).split(' ').filter(Boolean);
-    a = a.filter(i => {
-      const h = normAr(i.name + ' ' + i.code + ' ' + i.tags + ' ' + i.age + ' ' + i.cats.join(' '));
-      return words.every(w => h.includes(w));
-    });
+    /* ① نفس البحث القديم (جزء من الكلمة) + الكود بدون شرطة */
+    const raw = normAr(f.q).split(' ').filter(Boolean);
+    /* والمرادف يُحسب: «سيكل» تلقى «دراجة» (قاموس SYN_AR تحت) */
+    const rawHit = (k, w) => k.raw.includes(w) || (/\d/.test(w) && k.flat.includes(w));
+    let exact = a.filter(i => { const k = searchKey(i); return raw.every(w => synHit(k, w, rawHit)); });
+    if (exact.length || !raw.length) return sortList(exact);
+    /* ② بدون «ال»: «السيارة» تلقى «سيارة» */
+    const words = qWords(f.q);
+    exact = a.filter(i => { const k = searchKey(i); return words.every(w => synHit(k, w, exactHit)); });
+    if (exact.length) return sortList(exact);
+    /* ما فيه مطابق: أقرب الأصناف مع تسامح بحرف أو حرفين، مرتبة من الأقرب */
+    const typed = f.q.trim().split(/[\s_\-–—]+/).filter(Boolean);
+    const r = fuzzySearch(a, words, typed.length === words.length ? typed : words);
+    if (!list && r.items.length) searchHint = { fuzzy: true, sug: r.sug };
+    return r.items;
   }
   return sortList(a);
+}
+
+/* ---------- البحث الذكي ---------- */
+let searchHint = null;
+/* حروف تتشابه في النطق أو تتلخبط في الكتابة: تُحسب حرف واحد في البحث التقريبي */
+const SIMILAR_AR = { 'ص': 'س', 'ث': 'س', 'ط': 'ت', 'ذ': 'ز', 'ظ': 'ز', 'ض': 'د', 'ق': 'ك', 'ح': 'ه', 'غ': 'ع' };
+const foldAr = s => s.replace(/[صثطذظضقحغ]/g, c => SIMILAR_AR[c]);
+/* «السيارة» = «سيارة» = «بالسيارة»: يشيل أداة التعريف لو بقى بعدها 3 حروف أو أكثر */
+const stripAl = w => { const r = w.replace(/^(وال|بال|فال|كال|لل|ال)/, ''); return r.length >= 3 ? r : w; };
+const qWords = q => normAr(q).split(' ').filter(Boolean).map(stripAl);
+/* قاموس المرادفات: الكلمة اللي في أسماء أصنافنا ← الكلمات اللي يكتبها العميل بدالها (عامية وفصحى وإنجليزي).
+   باتجاه واحد: «سيكل» تطلّع الدراجات، و«دراجة» تبقى نتيجتها مثل ما هي.
+   ممنوع نحط «عربية» للسيارة: «عربية» عندنا = عربية أطفال */
+const SYN_AR = {
+  'دراجه|سيكل': 'سيكل سيكيل سيكلة بسكليت بسكليته بايسكل بايك عجله bike bicycle cycle',
+  'سكوتر': 'سكوت scooter',
+  'سياره|سيارات': 'موتر موترات سيارت car cars',
+  'ريموت': 'تحكم كنترول لاسلكي remote rc',
+  'طائره|طياره': 'طياره طائره درون هليكوبتر هليكوبتر drone plane helicopter',
+  'ماء|مائيه': 'مويه مويا موية water',
+  'مسدس|بندقيه': 'فرد رشاش سلاح gun pistol',
+  'عروسه|عرائس': 'دميه دمي دمية باربي doll dolls barbie',
+  'دمي|قطنيه': 'دبدوب دبه دباديب تيدي teddy plush',
+  'كوره|كره': 'كوره كره طابه طابات ball',
+  'قدم': 'football soccer',
+  'مسبح|سباحه': 'بركه حوض pool',
+  'عوامه': 'طوق فلوتر float',
+  'مكعبات': 'ليقو ليغو ليجو lego blocks بلوكات',
+  'بزل|تركيب': 'لغز puzzle',
+  'سلايم': 'سلايمي slime',
+  'صلصال': 'معجون clay playdoh',
+  'سكويشي|سكوشي': 'سكويشي سكوشي squishy',
+  'مطبخ': 'طبخ kitchen',
+  'دكتور': 'طبيب doctor',
+  'خيمه': 'tent',
+  'مشايه|مشايات': 'walker',
+  'عربيه|عربيات': 'عربانه stroller',
+  'ديناصور': 'dinosaur dino',
+  'سبايدرمان': 'سبايدر spiderman spider',
+  'بالونات|بالون': 'نفاخات نفاخه نفافيخ بلون balloon balloons',
+  'فقاعات': 'فقاعه bubbles bubble',
+  'بناتي|بنات': 'بنت girl girls',
+  'ولادي|اولاد': 'ولد boy boys',
+  'بيبي|مواليد': 'رضيع baby',
+  'لعبه|العاب': 'toy toys',
+  'روبوت': 'روبوتات robot',
+  'قطار': 'قطر train',
+  'كاشيير': 'كاشير cashier',
+  'مكرفون|مكرفونات': 'مايك مايكروفون ميكروفون mic',
+  'بيانو': 'اورغ org piano',
+  'شطرنج': 'chess',
+  'دومينو': 'domino',
+  'اونو': 'uno',
+  'جوال': 'تلفون هاتف موبايل phone',
+  'شنطه': 'حقيبه bag',
+  'سكيت': 'تزلج skate',
+  'دباب': 'موتورسيكل motorcycle',
+  'فانوس': 'lantern',
+  'تنس': 'tennis',
+  'بادل': 'padel',
+  'ملاكمه|بوكسنج': 'بوكس boxing',
+  'الوان|تلوين': 'تلوين colors',
+  'رسم': 'draw drawing',
+  'سناره|سمك': 'صيد fishing',
+  'رمل': 'شاطي sand',
+  'نظاره|نظارات': 'glasses',
+  'مضرب|مضارب': 'racket',
+  'سبوره': 'لوح board'
+};
+const SYN = new Map();
+for (const [to, from] of Object.entries(SYN_AR))
+  for (const w of from.split(' ')) { const n = stripAl(normAr(w)); SYN.set(n, (SYN.get(n) || []).concat(to.split('|'))); }
+const synAlts = w => SYN.get(w) || SYN.get(stripAl(w)) || [];
+/* الكلمة تنلقى بنفسها أو بأحد مرادفاتها */
+const synHit = (k, w, hit) => hit(k, w) || synAlts(w).some(x => hit(k, x));
+/* مفتاح البحث لكل صنف (مخزّن، ويتجدد لو تغيّر الاسم أو الوسوم أو الأقسام) */
+function searchKey(i) {
+  const src = i.name + ' ' + i.code + ' ' + i.tags + ' ' + i.age + ' ' + i.cats.join(' ');
+  if (i._sk && i._sk.src === src) return i._sk;
+  const raw = normAr(src);
+  /* o = الكلمة كما هي مكتوبة في اسم الصنف (للاقتراح)، f = الشكل الموحّد للمقارنة */
+  const seen = new Set(), toks = [];
+  for (const o of String(src).split(/[\s_\-–—]+/)) {
+    const n = normAr(o); if (!n || seen.has(n)) continue;
+    seen.add(n); toks.push({ o, f: foldAr(stripAl(n)) });
+  }
+  return (i._sk = { src, raw, h: raw.split(' ').map(stripAl).join(' '), flat: raw.replace(/ /g, ''), toks });
+}
+/* مطابقة جزئية: الكلمة جزء من الاسم، والكود يطابق مع الشرطة أو بدونها */
+const exactHit = (k, w) => k.h.includes(w) || k.raw.includes(w) || (/\d/.test(w) && k.flat.includes(w));
+/* عدد التعديلات بين كلمتين (حذف/إضافة/تبديل/تبادل حرفين متجاورين) */
+function editDist(a, b) {
+  const m = a.length, n = b.length;
+  if (Math.abs(m - n) > 2) return 9;
+  let d = [], p = [], pp = [];
+  for (let j = 0; j <= n; j++) p[j] = j;
+  for (let i = 1; i <= m; i++) {
+    d = [i];
+    for (let j = 1; j <= n; j++) {
+      const c = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[j] = Math.min(p[j] + 1, d[j - 1] + 1, p[j - 1] + c);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[j] = Math.min(d[j], pp[j - 2] + 1);
+    }
+    pp = p; p = d;
+  }
+  return p[n];
+}
+/* كم غلطة نسمح: الكلمة القصيرة (3 حروف) صفر بعد توحيد المتشابه، 4–6 حرف واحد، الأطول حرفين */
+const typoTol = n => n <= 3 ? 0 : n <= 6 ? 1 : 2;
+function wordMatch(w, k) {
+  const wf = foldAr(w), tol = typoTol(wf.length);
+  let best = { d: 9, o: '' };
+  for (const t of k.toks) {
+    let d = t.f.includes(wf) ? 0 : editDist(wf, t.f);
+    /* كتب بداية الكلمة بغلطة: «ريمو» مقابل «ريموت» */
+    if (d && t.f.length > wf.length) d = Math.min(d, editDist(wf, t.f.slice(0, wf.length)) + 0.5);
+    if (d < best.d) best = { d, o: t.o };
+    if (!d) break;
+  }
+  return best.d <= tol ? best : null;
+}
+function fuzzySearch(a, words, typed) {
+  const need = words.length >= 2 ? words.length - 1 : 1;   /* أكثر من كلمة: نتسامح بكلمة وحدة ما انلقت */
+  const scored = [];
+  for (const i of a) {
+    if (/^\d+$/.test(words.join(''))) break;                /* الأكواد ما نقرّبها: كود غلط = صنف ثاني */
+    const k = searchKey(i);
+    let hit = 0, score = 0; const fix = [];
+    words.forEach((w, x) => {
+      const m = synHit(k, w, exactHit) ? { d: 0, o: '' } : wordMatch(w, k);
+      if (m) { hit++; score += m.d; fix.push(m.o || typed[x]); } else { score += 5; fix.push(typed[x]); }
+    });
+    if (hit >= need) scored.push({ i, miss: words.length - hit, score, fix });
+  }
+  scored.sort((x, y) => (x.miss - y.miss) || (x.score - y.score) || (x.i.ord - y.i.ord));
+  /* لو فيه أصناف لقت كل الكلمات، نعرضها هي بس */
+  const best = scored.length && !scored[0].miss ? scored.filter(s => !s.miss) : scored;
+  const top = best[0];
+  const sug = top && qWords(top.fix.join(' ')).join(' ') !== words.join(' ') ? top.fix.join(' ') : '';
+  return { items: best.slice(0, 60).map(s => s.i), sug };
+}
+function renderQHint() {
+  const el = document.getElementById('qHint');
+  if (!el) return;
+  if (!searchHint || !f.q) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="qhint">ما لقينا «${esc(f.q.trim())}» بالضبط.` +
+    (searchHint.sug ? ` تقصد: <button type="button" id="qSug">${esc(searchHint.sug)}</button>؟` : '') +
+    ` هذي أقرب الأصناف:</div>`;
+  const b = document.getElementById('qSug');
+  if (b) b.onclick = () => { const q = document.getElementById('q'); q.value = searchHint.sug; f.q = q.value; render(); };
 }
 /* توحيد الإملاء للبحث: ة/ه · أ/إ/آ/ا · ى/ي · ؤ/و · ئ/ي · حذف التشكيل والتطويل · أرقام عربية→إنجليزية */
 function normAr(s) {
@@ -1228,18 +1406,20 @@ function render() {
   stopRails();
 
   if (groupedView() && ITEMS.some(i => i.cats.length)) {
+    searchHint = null; renderQHint();
     g.innerHTML = ''; g.classList.add('hidden'); secs.classList.remove('hidden'); renderSections(); return;
   }
 
   secs.classList.add('hidden'); secs.innerHTML = ''; g.classList.remove('hidden');
   const a = filtered();
+  renderQHint();
   setCount(a.length + ' صنف');
   g.className = 'grid' + (f.list ? ' list' : '');
 
   if (!a.length) {
     g.innerHTML = '';
     document.getElementById('state').innerHTML =
-      `<div class="state"><div class="em">🔎</div><b>لا توجد أصناف مطابقة</b>جرّب تغيير القسم أو نطاق السعر</div>`;
+      `<div class="state"><div class="em">🔎</div><b>لا توجد أصناف مطابقة</b>${f.q ? 'جرّب كلمة ثانية أو كود الصنف' : 'جرّب تغيير القسم أو نطاق السعر'}</div>`;
     return;
   }
   document.getElementById('state').innerHTML = '';
@@ -1400,18 +1580,18 @@ function dragScroll(el, wheelX = false) {
 }
 
 /* ---------- البطاقة ---------- */
+const OOS_RB = '<span class="oos-rb">نفذت الكمية</span>';
 function cardHTML(i) {
   const inCart = cart[i.code];
   return `
   <article class="card" data-code="${esc(i.code)}">
-    <div class="thumb js-open">
+    <div class="thumb js-open${i.inStock ? '' : ' out'}">
       <img loading="lazy" src="${imgUrl(i.img, 400)}" alt="${esc(i.name)}"
            onerror="onImgErr(this,'${i.img}')">
-      <div class="tags">
+      ${i.inStock ? `<div class="tags">
         ${i.offer ? '<span class="tag">عرض</span>' : ''}
         ${i.isNew ? '<span class="tag new">جديد</span>' : ''}
-        ${!i.inStock ? '<span class="tag out">غير متوفر</span>' : ''}
-      </div>
+      </div>` : OOS_RB}
       <button class="fav ${favs.includes(i.code) ? 'on' : ''} js-fav">${favs.includes(i.code) ? '♥' : '♡'}</button>
       ${hasVid(i) ? '<span class="vtag">▶ فيديو</span>' : ''}
     </div>
@@ -2007,8 +2187,9 @@ function openItem(code) {
   document.getElementById('mbox').innerHTML = `
     <button class="mclose" onclick="closeModal()">✕</button>
     <div class="mgrid">
-      <div class="mimg">
+      <div class="mimg${i.inStock ? '' : ' out'}">
         <div id="mMedia" style="width:100%;height:100%"><img src="${imgUrl(i.img, 900)}" onerror="onImgErr(this,'${i.img}')" alt="${esc(i.name)}"></div>
+        ${i.inStock ? '' : OOS_RB}
         ${hasVid(i) ? `<button class="vbtn" id="mVidBtn" onclick="toggleVid('${esc(i.code)}')">▶ فيديو</button>` : ''}
       </div>
       <div class="minfo">
@@ -2084,7 +2265,9 @@ function shareItem(code) {
 function renderFav() {
   const a = ITEMS.filter(i => favs.includes(i.code));
   document.getElementById('favBody').innerHTML = a.length
-    ? a.map(i => `<div class="ci"><img src="${imgUrl(i.img,120)}" onerror="onImgErr(this,'${i.img}')" alt="">
+    ? a.map(i => `<div class="ci">${i.inStock
+          ? `<img src="${imgUrl(i.img,120)}" onerror="onImgErr(this,'${i.img}')" alt="">`
+          : `<div class="ci-img"><img src="${imgUrl(i.img,120)}" onerror="onImgErr(this,'${i.img}')" alt="" style="filter:grayscale(1);opacity:.55"><span class="ribbon">نفذت الكمية</span></div>`}
         <div class="m"><div class="n">${esc(i.name)}</div><div class="c">${esc(i.code)} · ${money(priceOf(i))}&nbsp;${cur()} / ${esc(unitOf(i))}</div>
         <button class="qb" style="margin-top:6px;padding:5px 12px"${i.inStock ? '' : ' disabled'} onclick="addToCart('${esc(i.code)}',minOf(i))">${i.inStock ? 'أضف للسلة' : 'نفذت الكمية'}</button></div>
         <div class="t"><button class="rm" onclick="toggleFav('${esc(i.code)}');renderFav()">✕</button></div></div>`).join('')
@@ -2248,8 +2431,12 @@ async function liveRefresh() {
         bindCards(tmp);
         c.replaceWith(tmp.firstElementChild);
       } else {
-        const tg = c.querySelector('.tags');      // انشال من الموقع: علامة بس، والإضافة ترفض
-        if (tg && !tg.querySelector('.tag.out')) tg.insertAdjacentHTML('beforeend', '<span class="tag out">غير متوفر</span>');
+        const th = c.querySelector('.thumb');     // انشال من الموقع: الشريط بس، والإضافة ترفض
+        if (th && !th.querySelector('.oos-rb')) {
+          th.classList.add('out');
+          const tg = th.querySelector('.tags'); if (tg) tg.remove();
+          th.insertAdjacentHTML('beforeend', OOS_RB);
+        }
       }
     });
     refreshCardStates();
