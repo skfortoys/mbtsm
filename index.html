@@ -259,6 +259,7 @@ header{position:sticky; top:0; z-index:60; background:var(--surface); box-shadow
 .carton{font-size:12px; color:var(--muted)}
 .carton b{color:var(--ink); font-weight:700}
 .onlyctn{font-size:11.5px; font-weight:700; color:var(--sky-d); background:var(--sky-soft); padding:3px 8px; border-radius:7px; align-self:flex-start}
+.dmm{font-size:11.5px; font-weight:700; color:#8A6D00; background:var(--yellow-soft); padding:3px 8px; border-radius:7px; align-self:flex-start; width:fit-content}
 .qbtns{display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:auto}
 .qbtns.ctn2{grid-template-columns:repeat(2,1fr)}.qbtns:has(>button:nth-child(3):last-child){grid-template-columns:repeat(3,1fr)}.grid.list .qbtns:has(>button:nth-child(3):last-child){grid-template-columns:repeat(3,54px)}
 .qbtns.pack,.grid.list .qbtns.pack{grid-template-columns:1fr}.qbtns.pack .qb{white-space:nowrap; padding-inline:8px}
@@ -888,6 +889,8 @@ async function fetchItems() {
   /* نطبّقه بس لو انبنى على نفس نسخة items.json، عشان ملف قديم ما يعلّم أصناف غلط */
   const stOK = !!st && typeof st === 'object' && GEN && st.b === GEN;
   const OUT = new Set(stOK && Array.isArray(st.o) ? st.o.map(c => String(c).trim()) : []);
+  /* أصناف ما يكفي رصيدها إلا في فرع الدمام: من stock.json لو موجود، وإلا من items.json */
+  const DM = stOK && Array.isArray(st.d) ? new Set(st.d.map(c => String(c).trim())) : null;
   const MX = (stOK && st.m && typeof st.m === 'object') ? st.m : {};
   return a.map(x => {
     const code = String(x.c || '').trim();
@@ -899,6 +902,7 @@ async function fetchItems() {
       price: parseFloat(x.p) || 0,
       pcs: parseInt(x.k) || 0,
       inStock: String(x.s) !== '0' && !OUT.has(code),
+      dmm: DM ? DM.has(code) : String(x.d) === '1',
       max: parseInt(m) || 0        // أقصى كمية للطلب (بالحبات) — 0 = بلا حد
     };
   }).filter(x => x.code && x.name);
@@ -951,7 +955,7 @@ async function boot() {
       const price = (sale > 0 && sale < b.price) ? sale : b.price;
       const was = (sale > 0 && sale < b.price) ? b.price : 0;   // السعر قبل التخفيض
       return {
-        code: b.code, name: b.name, unit: b.unit, pcs: b.pcs, max: b.max,
+        code: b.code, name: b.name, unit: b.unit, pcs: b.pcs, max: b.max, dmm: b.dmm,
         price, was, sale,                                   // sale: يحتاجه التحديث التلقائي لو تغيّر السعر
         ctn: b.pcs ? price * b.pcs : 0,
         inStock: b.inStock,
@@ -1592,6 +1596,8 @@ function dragScroll(el, wheelX = false) {
 }
 
 /* ---------- البطاقة ---------- */
+/* ملاحظة الصنف اللي ما له رصيد إلا في فرع الدمام */
+const dmmNote = (i) => i.dmm && i.inStock ? '<div class="dmm">📍 الاستلام من فرع الدمام فقط</div>' : '';
 const OOS_RB = '<span class="oos-rb">نفذت الكمية</span>';
 function cardHTML(i) {
   const inCart = cart[i.code];
@@ -1616,6 +1622,7 @@ function cardHTML(i) {
       ${ctnOnly(i)
         ? `<div class="onlyctn">📦 وحدة البيع: كرتون</div>`
         : (i.pcs ? `<div class="carton">الكرتون <b>${i.pcs}</b> ${esc(i.unit)} · <b>${money(i.ctn)}</b>&nbsp;${cur()}</div>` : '')}
+      ${dmmNote(i)}
       <div class="qbtns${ctnOnly(i) ? ' ctn2' : (packOf(i) ? ' pack' : '')}">
         ${quickBtns(i).map((b, k, arr) => {
           const last = k === arr.length - 1, off = b[2] || (last && !ctnOnly(i) && !i.pcs);
@@ -1785,6 +1792,7 @@ function renderCart() {
       <div class="m"${out ? ' aria-disabled="true"' : ''}>
         <div class="n">${esc(l.it.name)}</div>
         <div class="c">${esc(l.it.code)} · ${money(priceOf(l.it))}&nbsp;${cur()} / ${esc(unitOf(l.it))}</div>
+        ${dmmNote(l.it)}
         <div class="row">
           <div class="stepper">
             <button class="js-inc"${out ? ' disabled tabindex="-1"' : ''}>+</button>
@@ -2226,6 +2234,7 @@ function openItem(code) {
           <div class="spec"><span>الحالة</span><b style="color:${i.inStock ? 'var(--green)' : 'var(--red)'}">${i.inStock ? 'متوفر' : 'غير متوفر حالياً'}</b></div>
           ${i.note ? `<div class="spec"><span>ملاحظة</span><b>${esc(i.note)}</b></div>` : ''}
         </div>
+        ${dmmNote(i)}
         <div class="qbtns${ctnOnly(i) ? ' ctn2' : (packOf(i) ? ' pack' : '')}">
           ${quickBtns(i).map((b, k, arr) => {
             const last = k === arr.length - 1, off = b[2] || (last && !ctnOnly(i) && !i.pcs);
@@ -2428,8 +2437,8 @@ async function liveRefresh() {
       if (!b) { changed.add(it.code); return false; }
       const on = it.sale > 0 && it.sale < b.price;
       const price = on ? it.sale : b.price, was = on ? b.price : 0;
-      if (it.inStock !== b.inStock || it.max !== b.max || it.price !== price || it.was !== was) {
-        Object.assign(it, { inStock: b.inStock, max: b.max, price, was, ctn: it.pcs ? price * it.pcs : 0 });
+      if (it.inStock !== b.inStock || it.max !== b.max || it.dmm !== b.dmm || it.price !== price || it.was !== was) {
+        Object.assign(it, { inStock: b.inStock, max: b.max, dmm: b.dmm, price, was, ctn: it.pcs ? price * it.pcs : 0 });
         changed.add(it.code);
       }
       return true;
