@@ -779,7 +779,8 @@ const unitMin = (it) => packOf(it) || (it.code === '2264-1' ? 6 : (isBox(it) ? 1
 const ctnOnly = (it) => !!it && it.pcs >= 1 && it.pcs < unitMin(it);
 /* خطوة الكمية: حبة للعادي، كرتون كامل لصنف الكرتون-فقط */
 const stepOf  = (it) => ctnOnly(it) ? it.pcs : (packOf(it) || 1);
-const dispStep = (it) => ctnOnly(it) ? 1 : stepOf(it);   /* خطوة خانة الكمية بوحدة العرض */
+/* كم حبة في وحدة العرض: الكرتون لصنف الكرتون-فقط، البوكس لأصناف PACKS، وإلا حبة */
+const dispK   = (it) => stepOf(it);
 /* أقل كمية مسموحة لهذا الصنف تحديداً */
 const minOf   = (it) => ctnOnly(it) ? it.pcs : unitMin(it);
 /* تقريب الكمية لأعلى مضاعف صحيح مسموح */
@@ -788,7 +789,7 @@ const minOf   = (it) => ctnOnly(it) ? it.pcs : unitMin(it);
 const maxOf   = (it) => (it && it.max > 0) ? it.max : Infinity;
 const hasMax  = (it) => !!it && it.max > 0;
 const dispMax = (it) => !hasMax(it) ? Infinity
-                      : (ctnOnly(it) ? Math.floor(it.max / it.pcs) : it.max);
+                      : Math.floor(it.max / dispK(it));
 const snapQty = (it, q) => {
   const s = stepOf(it), m = minOf(it), M = maxOf(it);
   q = parseInt(q) || 0;
@@ -799,11 +800,11 @@ const snapQty = (it, q) => {
 };
 /* أزرار الكميات السريعة */
 /* وحدة العرض وسعرها وكميتها — الأصناف بالكرتون تُعرض بالكرتون لا بالحبة */
-const unitOf  = (it) => ctnOnly(it) ? 'كرتون' : it.unit;
-const priceOf = (it) => ctnOnly(it) ? it.ctn : it.price;
-const dispQty = (it, q) => ctnOnly(it) ? Math.round(q / it.pcs) : q;   /* حبات -> وحدة العرض */
-const realQty = (it, v) => ctnOnly(it) ? (parseInt(v) || 0) * it.pcs : (parseInt(v) || 0);
-const dispMin = (it) => ctnOnly(it) ? 1 : unitMin(it);
+const unitOf  = (it) => ctnOnly(it) ? 'كرتون' : (packOf(it) ? 'بوكس' : it.unit);
+const priceOf = (it) => ctnOnly(it) ? it.ctn : it.price * dispK(it);   /* سعر البوكس = سعر الحبة × عدده، فيتبع سكاي سوفت */
+const dispQty = (it, q) => Math.round(q / dispK(it));   /* حبات -> وحدة العرض */
+const realQty = (it, v) => (parseInt(v) || 0) * dispK(it);
+const dispMin = (it) => minOf(it) / dispK(it);
 /* الصنف قد ينتمي لأكثر من قسم — تُكتب في الشيت مفصولة بفاصلة أو شرطة رأسية
    مثال: «ابو 10 ريال، سلايم وصلصال والعاب تلوين» */
 const splitCats = v => String(v == null ? '' : v)
@@ -811,7 +812,7 @@ const splitCats = v => String(v == null ? '' : v)
 const hasCat  = (i, c) => i.cats.indexOf(c) > -1;
 const catsTxt = i => i.cats.length ? i.cats.join(' · ') : 'غير مصنّف';
 /* سعر ما قبل التخفيض بنفس وحدة العرض، ونسبة الخصم */
-const wasOf  = (it) => !it.was ? 0 : (ctnOnly(it) ? it.was * it.pcs : it.was);
+const wasOf  = (it) => !it.was ? 0 : it.was * dispK(it);
 const offPct = (it) => !it.was ? 0 : Math.round((1 - it.price / it.was) * 100);
 const saleTag = (it) => it.was
   ? `<span class="p-was">${money(wasOf(it))}</span><span class="p-off">-${offPct(it)}%</span>` : '';
@@ -1622,9 +1623,9 @@ function cardHTML(i) {
         }).join('')}
       </div>
       <div class="addrow">
-        <input class="qty-in js-qty" type="number" min="${dispMin(i)}"${hasMax(i) ? ` max="${dispMax(i)}"` : ''} step="${dispStep(i)}"
+        <input class="qty-in js-qty" type="number" min="${dispMin(i)}"${hasMax(i) ? ` max="${dispMax(i)}"` : ''} step="1"
                value="${inCart ? dispQty(i, inCart.qty) : dispMin(i)}"
-               title="${ctnOnly(i) ? 'الكمية بعدد الكراتين' : 'الكمية بعدد الحبات'}"${i.inStock ? '' : ' disabled'}>
+               title="${ctnOnly(i) ? 'الكمية بعدد الكراتين' : packOf(i) ? 'الكمية بعدد البوكسات' : 'الكمية بعدد الحبات'}"${i.inStock ? '' : ' disabled'}>
         <button class="add ${inCart && i.inStock ? 'in' : ''} js-add"${i.inStock ? '' : ' disabled'}>${addLabel(i, inCart)}</button>
       </div>
     </div>
@@ -1668,6 +1669,7 @@ function addToCart(code, qty) {
   qty = snapQty(it, raw);
   if (raw < m) {
     toast(ctnOnly(it) ? `هذا الصنف يُباع بالكرتون — أقل كمية كرتون (${it.pcs} ${it.unit})`
+                      : packOf(it) ? `أقل كمية للطلب بوكس واحد (${m} حبه)`
                       : `أقل كمية للطلب ${m} ${it.unit} لكل صنف`);
     return false;
   }
@@ -1679,7 +1681,7 @@ function addToCart(code, qty) {
   }
   cart[code] = { qty };
   save('smiling_cart', cart); updBadges(); refreshCardStates(); renderCart();
-  toast(`أُضيف ${qty} ${it.unit} من ${it.name}`);
+  toast(`أُضيف ${packOf(it) ? dispQty(it, qty) + ' بوكس' : qty + ' ' + it.unit} من ${it.name}`);
   return true;
 }
 function setQty(code, qty) {
@@ -1786,7 +1788,7 @@ function renderCart() {
         <div class="row">
           <div class="stepper">
             <button class="js-inc"${out ? ' disabled tabindex="-1"' : ''}>+</button>
-            <input class="js-n" type="number" min="${dispMin(l.it)}"${hasMax(l.it) ? ` max="${dispMax(l.it)}"` : ''} step="${dispStep(l.it)}" value="${dispQty(l.it, l.qty)}"${out ? ' disabled tabindex="-1"' : ''}>
+            <input class="js-n" type="number" min="${dispMin(l.it)}"${hasMax(l.it) ? ` max="${dispMax(l.it)}"` : ''} step="1" value="${dispQty(l.it, l.qty)}"${out ? ' disabled tabindex="-1"' : ''}>
             <button class="js-dec"${out ? ' disabled tabindex="-1"' : ''}>−</button>
           </div>
           <b>${money(l.total)}</b>
@@ -2231,7 +2233,7 @@ function openItem(code) {
           }).join('')}
         </div>
         <div class="addrow">
-          <input class="qty-in" id="mQty" type="number" min="${dispMin(i)}"${hasMax(i) ? ` max="${dispMax(i)}"` : ''} step="${dispStep(i)}" value="${cart[i.code] ? dispQty(i, cart[i.code].qty) : dispMin(i)}">
+          <input class="qty-in" id="mQty" type="number" min="${dispMin(i)}"${hasMax(i) ? ` max="${dispMax(i)}"` : ''} step="1" value="${cart[i.code] ? dispQty(i, cart[i.code].qty) : dispMin(i)}">
           <button class="add"${i.inStock ? '' : ' disabled'} onclick="if(addToCart('${esc(i.code)}', realQty(ITEMS.find(x=>x.code==='${esc(i.code)}'), document.getElementById('mQty').value))!==false) closeModal();">${i.inStock ? 'أضف للسلة' : 'نفذت الكمية'}</button>
         </div>
         <button class="ghost" onclick="shareItem('${esc(i.code)}')">🔗 نسخ رابط الصنف</button>
