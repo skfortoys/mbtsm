@@ -260,7 +260,7 @@ header{position:sticky; top:0; z-index:60; background:var(--surface); box-shadow
 .carton b{color:var(--ink); font-weight:700}
 .onlyctn{font-size:11.5px; font-weight:700; color:var(--sky-d); background:var(--sky-soft); padding:3px 8px; border-radius:7px; align-self:flex-start}
 .qbtns{display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:auto}
-.qbtns.ctn2{grid-template-columns:repeat(2,1fr)}
+.qbtns.ctn2{grid-template-columns:repeat(2,1fr)}.qbtns:has(>button:nth-child(3):last-child){grid-template-columns:repeat(3,1fr)}.grid.list .qbtns:has(>button:nth-child(3):last-child){grid-template-columns:repeat(3,54px)}
 .qb{padding:6px 2px; border-radius:9px; background:var(--sky-soft); font-size:12px; font-weight:800; color:var(--navy); transition:.12s}
 .qb:hover{background:var(--sky); color:#fff}
 .qb.ctn{background:var(--yellow-soft); color:#8A6D00}
@@ -770,7 +770,7 @@ const minQty = () => {
 };
 /* الأصناف بوحدة BOX مستثناة من «أقل كمية 3» — أقل طلب لها بوكس واحد */
 const isBox   = (it) => !!it && /^box$/i.test(String(it.unit || '').trim());
-const unitMin = (it) => isBox(it) ? 1 : minQty();
+const unitMin = (it) => it.code === '2264-1' ? 6 : (isBox(it) ? 1 : minQty());
 /* الأصناف التي شدّ كرتونها أقل من الحد الأدنى تُباع بالكرتون أو مضاعفاته فقط */
 const ctnOnly = (it) => !!it && it.pcs >= 1 && it.pcs < unitMin(it);
 /* خطوة الكمية: حبة للعادي، كرتون كامل لصنف الكرتون-فقط */
@@ -828,7 +828,7 @@ const quickBtns = (it) => {
   /* البوكس يبدأ من 1 */
   if (isBox(it)) return trim([[1, '1'], [3, '3'], [6, '6'], [it.pcs || 0, 'كرتون']]);
   const third = (it.pcs >= 7 && it.pcs <= 10) ? [it.pcs, String(it.pcs)] : [12, '12'];
-  return trim([[3, '3'], [6, '6'], third, [it.pcs || 0, 'كرتون']]);
+  if (it.code === '2264-1') return trim([[6, '6'], [12, '12'], [it.pcs || 0, 'كرتون']]); return trim([[3, '3'], [6, '6'], third, [it.pcs || 0, 'كرتون']]);
 };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -1605,8 +1605,8 @@ function cardHTML(i) {
         ? `<div class="onlyctn">📦 وحدة البيع: كرتون</div>`
         : (i.pcs ? `<div class="carton">الكرتون <b>${i.pcs}</b> ${esc(i.unit)} · <b>${money(i.ctn)}</b>&nbsp;${cur()}</div>` : '')}
       <div class="qbtns${ctnOnly(i) ? ' ctn2' : ''}">
-        ${quickBtns(i).map((b, k) => {
-          const last = k === 3, off = last && !ctnOnly(i) && !i.pcs;
+        ${quickBtns(i).map((b, k, arr) => {
+          const last = k === arr.length - 1, off = last && !ctnOnly(i) && !i.pcs;
           return `<button class="qb ${(ctnOnly(i) || last) ? 'ctn' : ''} ${off ? 'off' : ''} js-q" data-q="${b[0]}"${i.inStock ? '' : ' disabled'}>${b[1]}</button>`;
         }).join('')}
       </div>
@@ -2211,8 +2211,8 @@ function openItem(code) {
           ${i.note ? `<div class="spec"><span>ملاحظة</span><b>${esc(i.note)}</b></div>` : ''}
         </div>
         <div class="qbtns${ctnOnly(i) ? ' ctn2' : ''}">
-          ${quickBtns(i).map((b, k) => {
-            const last = k === 3, off = last && !ctnOnly(i) && !i.pcs;
+          ${quickBtns(i).map((b, k, arr) => {
+            const last = k === arr.length - 1, off = last && !ctnOnly(i) && !i.pcs;
             return `<button class="qb ${(ctnOnly(i) || last) ? 'ctn' : ''} ${off ? 'off' : ''}" onclick="${b[0] ? `mq(${dispQty(i, b[0])})` : `toast('لم يُحدَّد عدد الحبات بالكرتون')`}">${b[1]}</button>`;
           }).join('')}
         </div>
