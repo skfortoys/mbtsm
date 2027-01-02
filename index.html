@@ -15,7 +15,7 @@
 (function () {
   var c = new URLSearchParams(location.search).get('item');
   var l = document.createElement('link'); l.rel = 'canonical'; l.id = 'canon';
-  l.href = 'https://mbtsm.mbtsm.com/' + (c ? '?item=' + encodeURIComponent(c) : '');
+  l.href = 'https://www.mbtsm.com/' + (c ? '?item=' + encodeURIComponent(c) : '');
   document.head.appendChild(l);
 })();
 </script>
@@ -26,11 +26,11 @@
 <meta property="og:type"        content="website">
 <meta property="og:site_name"   content="الطفل المبتسم">
 <meta property="og:locale"      content="ar_SA">
-<meta property="og:url"         content="https://mbtsm.mbtsm.com/">
+<meta property="og:url"         content="https://www.mbtsm.com/">
 <meta property="og:title"       content="الطفل المبتسم — كتالوج الجملة">
 <meta property="og:description" content="تشكيلة ألعاب الأطفال بالجملة — تصفح الأصناف والأسعار وأرسل طلبك على واتساب مباشرة">
-<meta property="og:image"       content="https://mbtsm.mbtsm.com/skLO.jpg">
-<meta property="og:image:secure_url" content="https://mbtsm.mbtsm.com/skLO.jpg">
+<meta property="og:image"       content="https://www.mbtsm.com/skLO.jpg">
+<meta property="og:image:secure_url" content="https://www.mbtsm.com/skLO.jpg">
 <meta property="og:image:type"  content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -39,21 +39,21 @@
 <!-- بيانات المؤسسة والموقع لقوقل: الاسم والشعار ورقم التواصل — ثابتة عمداً (تُقرأ بلا جافاسكربت) -->
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
- {"@type":"Organization","@id":"https://mbtsm.mbtsm.com/#org","name":"الطفل المبتسم",
-  "alternateName":"Smiley Kid","url":"https://mbtsm.mbtsm.com/",
-  "logo":{"@type":"ImageObject","url":"https://mbtsm.mbtsm.com/icon-512.png","width":512,"height":512},
-  "image":"https://mbtsm.mbtsm.com/skLO.jpg",
+ {"@type":"Organization","@id":"https://www.mbtsm.com/#org","name":"الطفل المبتسم",
+  "alternateName":"Smiley Kid","url":"https://www.mbtsm.com/",
+  "logo":{"@type":"ImageObject","url":"https://www.mbtsm.com/icon-512.png","width":512,"height":512},
+  "image":"https://www.mbtsm.com/skLO.jpg",
   "description":"ألعاب الأطفال بالجملة — كتالوج الأصناف والأسعار والطلب عبر واتساب",
   "contactPoint":{"@type":"ContactPoint","telephone":"+966557292842","contactType":"sales","areaServed":"SA","availableLanguage":"ar"}},
- {"@type":"WebSite","@id":"https://mbtsm.mbtsm.com/#site","url":"https://mbtsm.mbtsm.com/",
-  "name":"الطفل المبتسم — كتالوج الجملة","inLanguage":"ar","publisher":{"@id":"https://mbtsm.mbtsm.com/#org"}}
+ {"@type":"WebSite","@id":"https://www.mbtsm.com/#site","url":"https://www.mbtsm.com/",
+  "name":"الطفل المبتسم — كتالوج الجملة","inLanguage":"ar","publisher":{"@id":"https://www.mbtsm.com/#org"}}
 ]}
 </script>
 
 <meta name="twitter:card"        content="summary_large_image">
 <meta name="twitter:title"       content="الطفل المبتسم — كتالوج الجملة">
 <meta name="twitter:description" content="تشكيلة ألعاب الأطفال بالجملة — تصفح الأصناف والأسعار وأرسل طلبك على واتساب مباشرة">
-<meta name="twitter:image"       content="https://mbtsm.mbtsm.com/skLO.jpg">
+<meta name="twitter:image"       content="https://www.mbtsm.com/skLO.jpg">
 <!-- أيقونة الموقع: ملفات حقيقية (قوقل لا يقبل أيقونة مكتوبة داخل الصفحة data: فيعرض كرة أرضية) -->
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
@@ -2395,14 +2395,14 @@ function deepLink() {
   if (p.get('item')) {
     const it = ITEMS.find(x => x.code === p.get('item'));
     if (it) { openItem(it.code); seoItem(it); }
-    else document.getElementById('canon').href = 'https://mbtsm.mbtsm.com/';   // صنف مخفي/نافد = الرئيسية
+    else document.getElementById('canon').href = 'https://www.mbtsm.com/';   // صنف مخفي/نافد = الرئيسية
   }
 }
 
 /* صفحة الصنف لقوقل: عنوان ووصف باسم الصنف + بيانات منتج منظمة (Product).
    تُطبَّق فقط عند الدخول برابط ?item= — فالعنوان يطابق الرابط دائماً. */
 function seoItem(i) {
-  const site = 'https://mbtsm.mbtsm.com/', url = site + '?item=' + encodeURIComponent(i.code);
+  const site = 'https://www.mbtsm.com/', url = site + '?item=' + encodeURIComponent(i.code);
   const store = CONF['اسم_المتجر'] || 'الطفل المبتسم';
   const pr = Math.round(priceOf(i) * 100) / 100;
   const desc = `${i.name} — سعر الجملة ${money(pr)} ${curTxt()} / ${unitOf(i)}` +
