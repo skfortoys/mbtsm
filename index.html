@@ -379,6 +379,11 @@ header{position:sticky; top:0; z-index:60; background:var(--surface); box-shadow
 .ci.out .ci-img img{filter:grayscale(1); opacity:.55}
 .ci.out .m{opacity:.42; filter:grayscale(1); pointer-events:none; user-select:none}
 .ci.out .rm{color:var(--red); font-weight:800}
+.cform select.need{border-color:var(--danger); background:var(--yellow-soft)}
+.ship-warn{display:block; width:100%; margin:0 0 8px; padding:8px 11px; border-radius:11px; text-align:start; cursor:pointer;
+  background:var(--yellow-soft); border:1.5px solid var(--danger); color:var(--ink); font:inherit; font-size:12.5px; line-height:1.6}
+.ship-warn b{color:var(--danger)}
+.ci.far .dmm{background:var(--danger); color:#fff}
 .out-note{margin-bottom:10px; padding:8px 11px; border-radius:11px; background:var(--yellow-soft);
   color:var(--navy-d); font-size:12.5px; font-weight:700; border:1px solid #F4DF85}
 
@@ -891,6 +896,8 @@ async function fetchItems() {
   const OUT = new Set(stOK && Array.isArray(st.o) ? st.o.map(c => String(c).trim()) : []);
   /* أصناف ما يكفي رصيدها إلا في فرع الدمام: من stock.json لو موجود، وإلا من items.json */
   const DM = stOK && Array.isArray(st.d) ? new Set(st.d.map(c => String(c).trim())) : null;
+  /* ونفس الشي لجدة: أصناف ما يكفي رصيدها إلا في فرع جدة */
+  const JD = stOK && Array.isArray(st.j) ? new Set(st.j.map(c => String(c).trim())) : null;
   const MX = (stOK && st.m && typeof st.m === 'object') ? st.m : {};
   return a.map(x => {
     const code = String(x.c || '').trim();
@@ -903,6 +910,7 @@ async function fetchItems() {
       pcs: parseInt(x.k) || 0,
       inStock: String(x.s) !== '0' && !OUT.has(code),
       dmm: DM ? DM.has(code) : String(x.d) === '1',
+      jed: JD ? JD.has(code) : String(x.j) === '1',
       max: parseInt(m) || 0        // أقصى كمية للطلب (بالحبات) — 0 = بلا حد
     };
   }).filter(x => x.code && x.name);
@@ -955,7 +963,7 @@ async function boot() {
       const price = (sale > 0 && sale < b.price) ? sale : b.price;
       const was = (sale > 0 && sale < b.price) ? b.price : 0;   // السعر قبل التخفيض
       return {
-        code: b.code, name: b.name, unit: b.unit, pcs: b.pcs, max: b.max, dmm: b.dmm,
+        code: b.code, name: b.name, unit: b.unit, pcs: b.pcs, max: b.max, dmm: b.dmm, jed: b.jed,
         price, was, sale,                                   // sale: يحتاجه التحديث التلقائي لو تغيّر السعر
         ctn: b.pcs ? price * b.pcs : 0,
         inStock: b.inStock,
@@ -1596,8 +1604,9 @@ function dragScroll(el, wheelX = false) {
 }
 
 /* ---------- البطاقة ---------- */
-/* ملاحظة الصنف اللي ما له رصيد إلا في فرع الدمام */
-const dmmNote = (i) => i.dmm && i.inStock ? '<div class="dmm">📍 الاستلام من فرع الدمام فقط</div>' : '';
+/* ملاحظة الصنف اللي ما له رصيد إلا في فرع واحد (الدمام أو جدة) */
+const branchNote = (i) => i.inStock && (i.dmm || i.jed)
+  ? `<div class="dmm">📍 الاستلام من فرع ${i.dmm ? 'الدمام' : 'جدة'} فقط</div>` : '';
 const OOS_RB = '<span class="oos-rb">نفذت الكمية</span>';
 function cardHTML(i) {
   const inCart = cart[i.code];
@@ -1622,7 +1631,7 @@ function cardHTML(i) {
       ${ctnOnly(i)
         ? `<div class="onlyctn">📦 وحدة البيع: كرتون</div>`
         : (i.pcs ? `<div class="carton">الكرتون <b>${i.pcs}</b> ${esc(i.unit)} · <b>${money(i.ctn)}</b>&nbsp;${cur()}</div>` : '')}
-      ${dmmNote(i)}
+      ${branchNote(i)}
       <div class="qbtns${ctnOnly(i) ? ' ctn2' : (packOf(i) ? ' pack' : '')}">
         ${quickBtns(i).map((b, k, arr) => {
           const last = k === arr.length - 1, off = b[2] || (last && !ctnOnly(i) && !i.pcs);
@@ -1792,7 +1801,7 @@ function renderCart() {
       <div class="m"${out ? ' aria-disabled="true"' : ''}>
         <div class="n">${esc(l.it.name)}</div>
         <div class="c">${esc(l.it.code)} · ${money(priceOf(l.it))}&nbsp;${cur()} / ${esc(unitOf(l.it))}</div>
-        ${dmmNote(l.it)}
+        ${branchNote(l.it)}
         <div class="row">
           <div class="stepper">
             <button class="js-inc"${out ? ' disabled tabindex="-1"' : ''}>+</button>
@@ -1815,6 +1824,7 @@ function renderCart() {
         <div class="field"><label>طريقة الاستلام</label>
           <select id="cShip">
             <!-- النص الظاهر مختصر ليناسب نصف العرض، والقيمة الكاملة هي ما يصل في الواتساب -->
+            <option value="" disabled selected>اختر…</option>
             <option value="استلام من فرع جدة">فرع جدة</option>
             <option value="استلام من فرع الدمام">فرع الدمام</option>
             <option value="شحن عبر شركة نقل">شحن (شركة نقل)</option>
@@ -1850,6 +1860,7 @@ function renderCart() {
     el.oninput = el.onchange = () => {
       if (id === 'cNote') { orderNote = el.value; return; }
       const s = load('smiling_cust', {}); s[id] = el.value.trim(); save('smiling_cust', s);
+      if (id === 'cShip') { el.classList.remove('need'); renderShipWarn(); }
     };
   });
   if (note.value) grow();
@@ -1872,18 +1883,52 @@ function renderCart() {
       <b>${money(grand)}&nbsp;${cur()}</b>
     </div>
     ${under ? `<div class="note" style="color:var(--danger);margin:-4px 0 8px">الحد الأدنى للطلب ${money(min)}&nbsp;${cur()}</div>` : ''}
+    <div id="shipWarn" aria-live="polite"></div>
     <div class="sendrow">
       <button class="wa" id="sendWA" ${under ? 'disabled style="opacity:.5"' : ''}>
         <span style="font-size:18px">💬</span> إرسال على واتساب</button>
       <button class="pdfbtn" id="sendPDF" ${under ? 'disabled style="opacity:.5"' : ''}>📄 PDF</button>
     </div>`;
 
+  renderShipWarn();
   document.getElementById('gtTog').onclick = () => { totalsOpen = !totalsOpen; renderCart(); };
   document.getElementById('sendWA').onclick = sendWhatsApp;
   document.getElementById('sendPDF').onclick = sendPdf;
   document.getElementById('clearCart').onclick = () => {
     if (confirm('تفريغ السلة؟')) { cart = {}; save('smiling_cart', cart); save('smiling_orderno', ''); updBadges(); renderCart(); refreshCardStates(); }
   };
+}
+
+/* تنبيه قبل الإرسال: أصناف في السلة ما تتوفر في فرع الاستلام المختار (طلب أحمد 2027-01-01).
+   تنبيه بس، ما يمنع الإرسال. الشحن والأصناف اللي بدون ملاحظة فرع ما عليها تنبيه. */
+function renderShipWarn() {
+  const box = document.getElementById('shipWarn'), sel = document.getElementById('cShip');
+  if (!box || !sel) return;
+  const jed = sel.value.includes('جدة'), dmm = sel.value.includes('الدمام');
+  const L = cartTotals().L, here = i => jed ? i.jed : i.dmm;
+  const far = L.filter(l => jed ? l.it.dmm : dmm && l.it.jed);
+  const codes = new Set(far.map(l => l.it.code));
+  document.querySelectorAll('#cartBody .ci').forEach(el => el.classList.toggle('far', codes.has(el.dataset.c)));
+  if (!far.length) { box.innerHTML = ''; return; }
+  const n = far.length, one = n === 1, [me, other] = jed ? ['جدة', 'الدمام'] : ['الدمام', 'جدة'];
+  const cnt = one ? 'صنف واحد' : n === 2 ? 'صنفين' : n <= 10 ? n + ' أصناف' : n + ' صنف';
+  const it = one ? 'ه' : 'ها';
+  /* لو في السلة أصناف ما تتوفر إلا هنا بعد، تغيير الفرع ما يحلها */
+  const mixed = L.some(l => here(l.it));
+  box.innerHTML = `<button type="button" class="ship-warn">⚠️ <b>${cnt} في سلتك ${one ? 'ما يتوفر' : 'ما تتوفر'} في فرع ${me}</b>، ${one ? 'موجود' : 'موجودة'} في فرع ${other} بس. ${
+    mixed ? `غيّر طريقة الاستلام أو احذف${it} من السلة.` : `غيّر الاستلام إلى فرع ${other}، أو احذف${it} من السلة.`}</button>`;
+  box.firstChild.onclick = () => document.querySelector('#cartBody .ci.far')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+/* خانة الاستلام تبدأ فاضية والعميل يختار بنفسه (طلب أحمد 2027-01-01). ما نرسل طلب بدونها */
+function shipChosen() {
+  const sel = document.getElementById('cShip');
+  if (!sel || sel.value) return true;
+  sel.classList.add('need');
+  sel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  sel.focus({ preventScroll: true });
+  toast('اختر طريقة الاستلام أول: فرع جدة أو الدمام أو شحن');
+  return false;
 }
 
 const CUST_FIELDS = ['cName', 'cPhone', 'cCity', 'cShip', 'cNote'];
@@ -2143,6 +2188,7 @@ function orderPdfEl() {
 }
 
 async function sendPdf(e) {
+  if (!shipChosen()) return;
   const btn = e.currentTarget, label = '📄 PDF';
   const fname = `طلبية-${orderNo()}.pdf`;
   /* الجوال: إن انتهت مهلة «ضغطة المستخدم» أثناء التجهيز يصير الزر «شارك» والضغطة الثانية تشارك فوراً */
@@ -2199,6 +2245,7 @@ async function sharePdf(file, btn, label) {
 }
 
 function sendWhatsApp() {
+  if (!shipChosen()) return;
   const num = (CONF['رقم_واتساب'] || WHATSAPP_FALLBACK).replace(/\D/g, '');
   if (!num) { alert('لم يتم ضبط رقم الواتساب في صفحة الاعدادات'); return; }
   window.open(`https://wa.me/${num}?text=${encodeURIComponent(orderText())}`, '_blank');
@@ -2234,7 +2281,7 @@ function openItem(code) {
           <div class="spec"><span>الحالة</span><b style="color:${i.inStock ? 'var(--green)' : 'var(--red)'}">${i.inStock ? 'متوفر' : 'غير متوفر حالياً'}</b></div>
           ${i.note ? `<div class="spec"><span>ملاحظة</span><b>${esc(i.note)}</b></div>` : ''}
         </div>
-        ${dmmNote(i)}
+        ${branchNote(i)}
         <div class="qbtns${ctnOnly(i) ? ' ctn2' : (packOf(i) ? ' pack' : '')}">
           ${quickBtns(i).map((b, k, arr) => {
             const last = k === arr.length - 1, off = b[2] || (last && !ctnOnly(i) && !i.pcs);
@@ -2437,8 +2484,8 @@ async function liveRefresh() {
       if (!b) { changed.add(it.code); return false; }
       const on = it.sale > 0 && it.sale < b.price;
       const price = on ? it.sale : b.price, was = on ? b.price : 0;
-      if (it.inStock !== b.inStock || it.max !== b.max || it.dmm !== b.dmm || it.price !== price || it.was !== was) {
-        Object.assign(it, { inStock: b.inStock, max: b.max, dmm: b.dmm, price, was, ctn: it.pcs ? price * it.pcs : 0 });
+      if (it.inStock !== b.inStock || it.max !== b.max || it.dmm !== b.dmm || it.jed !== b.jed || it.price !== price || it.was !== was) {
+        Object.assign(it, { inStock: b.inStock, max: b.max, dmm: b.dmm, jed: b.jed, price, was, ctn: it.pcs ? price * it.pcs : 0 });
         changed.add(it.code);
       }
       return true;
