@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://mbtsm.mbtsm.com/sitemap.xml
+Sitemap: https://www.mbtsm.com/sitemap.xml
